@@ -70,11 +70,14 @@ void main(){
   w.z+=lift*smoothstep(0.,1.2,s);
   lp=LP*vec4(w,1.); gl_Position=VP*vec4(w,1.); }`;
 
+// Depth is packed into plain colour: iOS Safari doesn't reliably compare depth textures.
 const COMMON = `
-uniform highp sampler2DShadow shade;
-float shadow(vec4 lp,float bias){ vec3 c=lp.xyz/lp.w*.5+.5; float s=0.;
-  for(float y=-1.5;y<2.;y++)for(float x=-1.5;x<2.;x++) s+=texture(shade,vec3(c.xy+vec2(x,y)*.0017,c.z-bias));
-  return s/16.; }`;
+uniform highp sampler2D shade;
+float lit(ivec2 t,float z){ return step(z,dot(texelFetch(shade,t,0),vec4(1.,1./255.,1./65025.,0.))); }
+float shadow(vec4 lp,float bias){ vec3 c=lp.xyz/lp.w*.5+.5; vec2 t=c.xy*vec2(textureSize(shade,0))-.5,f=fract(t); ivec2 i=ivec2(floor(t));
+  float s=0.; for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){
+    float wx=x==-1?1.-f.x:x==2?f.x:1., wy=y==-1?1.-f.y:y==2?f.y:1.; s+=wx*wy*lit(i+ivec2(x,y),c.z-bias); }
+  return s/9.; }`;
 
 const SHEET_FS = `#version 300 es
 precision highp float; precision highp int;
@@ -140,7 +143,8 @@ void main(){ float sh=1.; vec3 c=lp.xyz/lp.w; if(all(lessThan(abs(c),vec3(.98)))
     float k=(uv.x+uv.y*.6)-sheen*2.4+.4; g+=vec3(1.,1.,.95)*.30*exp(-k*k*70.); o=vec4(g,1.); } }`;
 
 const DEPTH_FS = `#version 300 es
-precision mediump float; void main(){}`;
+precision highp float; out vec4 o;
+void main(){ vec3 e=fract(gl_FragCoord.z*vec3(1.,255.,65025.)); o=vec4(e.xy-e.yz/255.,e.z,1.); }`;
 
 /* ---------- tiny matrix kit (column major) ---------- */
 const mul = (a, b) => { const o = new Float32Array(16);
@@ -209,13 +213,12 @@ async function start() {
 
   // shadow map
   const SS = 1024, st = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, st);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SS, SS);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-  const sf = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, sf);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, st, 0);
-  gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, SS, SS);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  const sf = gl.createFramebuffer(), sd = gl.createRenderbuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, sf);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, st, 0);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, sd); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, SS, SS);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sd);
   const L = unit([-0.42, 0.62, 1.0]);
   const lv = look(L.map(v => v * 5), [0, 0, 0]).m, e = 1 / 2.7;
   const LP = mul(new Float32Array([e, 0, 0, 0, 0, e, 0, 0, 0, 0, -.25, 0, 0, 0, -1.25, 1]), lv);
@@ -375,7 +378,7 @@ async function start() {
   function render() {
     camera(); gl.enable(gl.DEPTH_TEST);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, sf); gl.viewport(0, 0, SS, SS); gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sf); gl.viewport(0, 0, SS, SS); gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); scene(sheetD, flatD, LP); gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.bindTexture(gl.TEXTURE_2D, st);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(.40, .55, .22, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
