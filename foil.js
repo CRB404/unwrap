@@ -26,8 +26,8 @@ in vec2 p; out vec2 uv; void main(){ uv=p*.5+.5; gl_Position=vec4(p,0.,1.); }`;
 const CRUMPLE_FS = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;${NOISE}
 float dent(vec2 p, float seed){ vec2 i=floor(p),f=p-i; float m=9.;
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y),r=h2(i+g+seed); vec2 d=g+r-f;
-    vec2 t=h2(i+g+seed+71.)-.5; m=min(m,dot(d,d)*.72+dot(d,t)*1.05+r.y*.30); }
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y),r=h2(i+g+seed); vec2 d=g+.25+.5*r-f;
+    vec2 t=h2(i+g+seed+71.)-.5; m=min(m,dot(d,d)*.72+dot(d,t)*.9+r.y*.30); }
   return m; }
 // One run of roughly parallel creases: flat facets, sharp ridges, fading in and out.
 float crease(vec2 p,float ang,float f,float seed,float cover){ vec2 d=vec2(cos(ang),sin(ang));
@@ -59,15 +59,16 @@ out vec2 q; out vec3 w,N,T; out vec2 nn; out vec4 lp; out float edge;
 void main(){
   if(flap){ float a=p.x, l=${(TIP - 1).toFixed(3)}*(1.-a), wd=l-.10*log(1.+exp((l-1.)/.10))+.012*l;
     wd=min(wd,1.)*smoothstep(0.,.02,a)+min(1.,1.-smoothstep(0.,.02,a)); wd+=.007*sin(a*47.+u.x*3.)*sin(a*3.14159);
+    wd+=${R0}*(1.-open_)*sin(3.14159*clamp(a*${((TIP - 1) / Math.PI / R0).toFixed(3)},0.,1.));
     q=u*(1.+a*${(TIP - 1).toFixed(3)})+vec2(-u.y,u.x)*p.y*wd; edge=(1.-abs(p.y))*max(wd,.02);
-  } else { q=p; edge=1.; }
+  } else { q=p*1.025; edge=1.; }   // tucked slightly under the flaps so no gap shows at the folds
   float s=dot(q,n)-d, ang=0., along=s;
   if(s>0.){ ang=min(s/r,3.14159265); along=s<3.14159265*r ? r*sin(ang) : 3.14159265*r-s; }
   w=vec3(q+n*(along-s), s>0. ? r*(1.-cos(ang)) : 0.);
   N=vec3(-n*sin(ang),cos(ang)); T=vec3(n*cos(ang),sin(ang)); nn=n;
   float h=textureLod(crumple,q/4.4+.5,2.5).b-.4;
-  w+=N*h*mix(.018,.06,open_);
-  w.z+=lift*smoothstep(0.,1.2,s);
+  w+=N*h*mix(.012,.06,open_);
+  w.z+=lift*smoothstep(0.,3.14159*r,s);
   lp=LP*vec4(w,1.); gl_Position=VP*vec4(w,1.); }`;
 
 // Depth is packed into plain colour: iOS Safari doesn't reliably compare depth textures.
@@ -95,7 +96,7 @@ vec3 room(vec3 R,float s){ vec2 e=R.xy/(1.05+R.z)+sway; float l=length(e);
   c+=vec3(.90,.98,1.05)*.85*box(e,vec2(.42,.04),vec2(.07,.36),-.25,.03+s);
   c+=vec3(1.,.93,.80)*.45*box(e,vec2(-.12,-.42),vec2(.30,.06),.2,.04+s);
   c-=.26*box(e,vec2(.08,-.13),vec2(.16,.10),.6,.06+s);
-  c=mix(c,vec3(.47,.50,.36),smoothstep(.62,1.25,l)*.6);
+  c=mix(c,vec3(.55,.30,.29),smoothstep(.62,1.25,l)*.6);
   return max(c,.03); }
 void main(){
   vec3 V=normalize(eye-w); vec3 m=vec3(-nn.y,nn.x,0.);
@@ -136,9 +137,9 @@ uniform sampler2D img; uniform bool table; uniform float sheen;
 ${COMMON}${NOISE}
 void main(){ float sh=1.; vec3 c=lp.xyz/lp.w; if(all(lessThan(abs(c),vec3(.98)))) sh=shadow(lp,.003);
   if(table){ float l=length(w.xy*vec2(1.,.8));
-    vec3 g=mix(vec3(.678,.706,.208),vec3(.255,.478,.216),smoothstep(.3,3.3,l));
+    vec3 g=mix(vec3(.800,.106,.137),vec3(.420,.024,.063),smoothstep(.2,3.3,l));
     float under=smoothstep(.25,-.05,max(abs(w.x),abs(w.y))-1.);
-    g*=mix(vec3(.38,.42,.40),vec3(1.),sh); g+=(h2(gl_FragCoord.xy).x-.5)*.018; o=vec4(g,1.);
+    g*=mix(vec3(.40,.34,.38),vec3(1.),sh); g+=(h2(gl_FragCoord.xy).x-.5)*.018; o=vec4(g,1.);
   } else { vec3 g=texture(img,uv).rgb; g*=mix(vec3(.45,.46,.44),vec3(1.),sh);
     float k=(uv.x+uv.y*.6)-sheen*2.4+.4; g+=vec3(1.,1.,.95)*.30*exp(-k*k*70.); o=vec4(g,1.); } }`;
 
@@ -227,7 +228,7 @@ async function start() {
   const flaps = DIRS.map((u, i) => {
     const T = u.map(v => v * TIP), shut = u.map(v => v * (2 - TIP));
     return { u, T, shut, P: [...shut], V: [0, 0], goal: [...shut], settle: 0, sv: 0, held: false, done: false,
-      lift: (3 - i) * .013, A: [u[0] - u[1], u[1] + u[0]], B: [u[0] + u[1], u[1] - u[0]] };
+      lift: (3 - i) * .015, A: [u[0] - u[1], u[1] + u[0]], B: [u[0] + u[1], u[1] - u[0]] };
   });
   const span = 2 * (TIP - 1);
   const progress = f => clamp(((f.P[0] - f.shut[0]) * f.u[0] + (f.P[1] - f.shut[1]) * f.u[1]) / span);
@@ -381,7 +382,7 @@ async function start() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, sf); gl.viewport(0, 0, SS, SS); gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); scene(sheetD, flatD, LP); gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.bindTexture(gl.TEXTURE_2D, st);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(.40, .55, .22, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(.6, .06, .1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     scene(sheetP, flatP, cam.VP);
   }
   function frame(now) {
