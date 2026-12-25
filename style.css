@@ -1,6 +1,6 @@
-/* Christmas set: red ground, snow paper, pine ink. The poster brings its own green. */
+/* Christmas set: red ground, snow paper, gray-black ink. The poster brings its own green. */
 :root {
-  --ground: #a81220; --paper: #f8f1e2; --ink: #10382a; --soft: #35564a; --red: #d3202f; --line: rgba(16, 56, 42, .2);
+  --ground: #a81220; --paper: #f8f1e2; --ink: #232324; --soft: #4b4b4d; --red: #d3202f; --line: rgba(35, 35, 36, .2);
   --ease: cubic-bezier(.23, 1, .32, 1);
 }
 * { box-sizing: border-box; }
